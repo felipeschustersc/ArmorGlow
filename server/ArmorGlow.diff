@@ -1,0 +1,491 @@
+diff --git a/aCis_datapack/data/xml/armorGlow.xml b/aCis_datapack/data/xml/armorGlow.xml
+new file mode 100644
+index 00000000..3fccab05
+--- /dev/null
++++ b/aCis_datapack/data/xml/armorGlow.xml
+@@ -0,0 +1,38 @@
++<?xml version='1.0' encoding='utf-8'?>
++<!--
++	Armor glow: a light shell around the armor pieces, drawn by the client ArmorGlow.dll and seen by every player.
++	Reload in game with //reload armorglow.
++
++	settings
++		enabled : true / false.
++		slots : armor pieces that must be worn (HEAD;GLOVES;CHEST;LEGS;FEET). The glow uses the LOWEST enchant among them. LEGS is skipped with a full armor.
++
++	tier (up to 8) : used once the lowest enchant reaches "enchant". Attributes after colorMin are optional (default when missing).
++		colorMax : color at the silhouette edge, R,G,B,A (0-255). The alpha scales the color.
++		colorMin : color of the parts facing the camera, R,G,B,A (0-255).
++		intensity : glow strength (the color is capped at 50% before this multiplier). Default 1.0.
++		extrusion : how far the light shell goes out of the piece (0 = stuck to it, 2 = about 4 pixels at medium range). Default 0.15.
++		noiseScale : size of the moving noise spots (smaller = smaller spots). Default 0.15.
++		noiseSpeed, noiseSpeedZ : speed of the noise. Defaults 0.3 and 0.4.
++		edgePeak : where the glow is strongest (1.0 = right on the silhouette, 0.5 = further inside). Default 1.0.
++		edgeCut : cuts the weak glow (0.0 - 0.9 ; 0.3 keeps only the outline). Default 0.0.
++-->
++<list>
++	<settings enabled="true" slots="HEAD;GLOVES;CHEST;LEGS;FEET"/>
++
++	<tier enchant="8" colorMax="200,220,255,110" colorMin="140,180,255,0"
++		intensity="1.0" extrusion="0.15" noiseScale="0.15" noiseSpeed="0.3"
++		noiseSpeedZ="0.4" edgePeak="1.0" edgeCut="0.0"/>
++
++	<tier enchant="10" colorMax="255,240,160,90" colorMin="255,230,130,0"
++		intensity="1.0" extrusion="0.15" noiseScale="0.15" noiseSpeed="0.3"
++		noiseSpeedZ="0.4" edgePeak="1.0" edgeCut="0.0"/>
++
++	<tier enchant="14" colorMax="255,200,200,110" colorMin="255,150,150,0"
++		intensity="1.0" extrusion="0.15" noiseScale="0.15" noiseSpeed="0.3"
++		noiseSpeedZ="0.4" edgePeak="1.0" edgeCut="0.0"/>
++
++	<tier enchant="16" colorMax="255,110,70,120" colorMin="255,60,30,0"
++		intensity="1.0" extrusion="0.15" noiseScale="0.15" noiseSpeed="0.3"
++		noiseSpeedZ="0.4" edgePeak="1.0" edgeCut="0.0"/>
++</list>
+diff --git a/aCis_gameserver/java/net/sf/l2j/gameserver/GameServer.java b/aCis_gameserver/java/net/sf/l2j/gameserver/GameServer.java
+index bf24b43b..fc9df106 100644
+--- a/aCis_gameserver/java/net/sf/l2j/gameserver/GameServer.java
++++ b/aCis_gameserver/java/net/sf/l2j/gameserver/GameServer.java
+@@ -20,6 +20,7 @@ import net.sf.l2j.gameserver.communitybbs.CommunityBoard;
+ import net.sf.l2j.gameserver.data.SkillTable;
+ import net.sf.l2j.gameserver.data.cache.CrestCache;
+ import net.sf.l2j.gameserver.data.cache.HtmCache;
++import net.sf.l2j.gameserver.data.manager.ArmorGlowManager;
+ import net.sf.l2j.gameserver.data.manager.BufferManager;
+ import net.sf.l2j.gameserver.data.manager.BuyListManager;
+ import net.sf.l2j.gameserver.data.manager.CastleManager;
+@@ -163,6 +164,7 @@ public class GameServer
+ 		MultisellData.getInstance();
+ 		RecipeData.getInstance();
+ 		ArmorSetData.getInstance();
++		ArmorGlowManager.getInstance();
+ 		FishData.getInstance();
+ 		SpellbookData.getInstance();
+ 		SoulCrystalData.getInstance();
+diff --git a/aCis_gameserver/java/net/sf/l2j/gameserver/data/manager/ArmorGlowManager.java b/aCis_gameserver/java/net/sf/l2j/gameserver/data/manager/ArmorGlowManager.java
+new file mode 100644
+index 00000000..1ee3d9dc
+--- /dev/null
++++ b/aCis_gameserver/java/net/sf/l2j/gameserver/data/manager/ArmorGlowManager.java
+@@ -0,0 +1,203 @@
++package net.sf.l2j.gameserver.data.manager;
++
++import java.nio.file.Path;
++import java.util.ArrayList;
++import java.util.Comparator;
++import java.util.EnumSet;
++import java.util.List;
++import java.util.Map;
++import java.util.Set;
++import java.util.concurrent.ConcurrentHashMap;
++
++import net.sf.l2j.commons.data.StatSet;
++import net.sf.l2j.commons.data.xml.IXmlReader;
++
++import net.sf.l2j.gameserver.enums.Paperdoll;
++import net.sf.l2j.gameserver.model.World;
++import net.sf.l2j.gameserver.model.actor.Player;
++import net.sf.l2j.gameserver.model.item.instance.ItemInstance;
++import net.sf.l2j.gameserver.model.item.kind.Item;
++import net.sf.l2j.gameserver.model.itemcontainer.Inventory;
++import net.sf.l2j.gameserver.model.records.ArmorGlowTier;
++import net.sf.l2j.gameserver.network.serverpackets.ExArmorGlow;
++
++import org.w3c.dom.Document;
++
++/**
++ * Loads the armor glow settings (armorGlow.xml) and sends the glow of each {@link Player} to the clients, where it is drawn by ArmorGlow.dll.<br>
++ * <br>
++ * The glow value of a {@link Player} is the lowest enchant among the required armor pieces, or 0 if a piece is missing or the first tier isn't reached. The client picks the tier
++ * from it. The value is sent to the {@link Player} and to all {@link Player}s seeing him.
++ */
++public class ArmorGlowManager implements IXmlReader
++{
++	private static final int MAX_TIERS = 8;
++
++	private final List<ArmorGlowTier> _tiers = new ArrayList<>();
++	private final Set<Paperdoll> _slots = EnumSet.noneOf(Paperdoll.class);
++
++	// The last value broadcasted for each Player, only if > 0.
++	private final Map<Integer, Integer> _values = new ConcurrentHashMap<>();
++
++	private boolean _isEnabled;
++	private ExArmorGlow _tiersPacket;
++
++	protected ArmorGlowManager()
++	{
++		load();
++	}
++
++	@Override
++	public void load()
++	{
++		parseFile("./data/xml/armorGlow.xml");
++
++		_tiers.sort(Comparator.comparingInt(ArmorGlowTier::enchant));
++		while (_tiers.size() > MAX_TIERS)
++			LOGGER.warn("Armor glow tier {} ignored, the client handles {} tiers at most.", _tiers.remove(MAX_TIERS).enchant(), MAX_TIERS);
++
++		_tiersPacket = new ExArmorGlow(_tiers);
++		LOGGER.info("Loaded {} armor glow tiers.", _tiers.size());
++	}
++
++	@Override
++	public void parseDocument(Document doc, Path path)
++	{
++		forEach(doc, "list", listNode ->
++		{
++			forEach(listNode, "settings", settingsNode ->
++			{
++				final StatSet set = parseAttributes(settingsNode);
++				_isEnabled = set.getBool("enabled", true);
++
++				for (String name : set.getString("slots", "HEAD;GLOVES;CHEST;LEGS;FEET").split(";"))
++				{
++					final Paperdoll slot = Paperdoll.getEnumByName(name.trim());
++					if (slot == Paperdoll.NULL)
++						LOGGER.warn("Unknown armor glow slot: {}.", name);
++					else
++						_slots.add(slot);
++				}
++			});
++			forEach(listNode, "tier", tierNode ->
++			{
++				final ArmorGlowTier tier = new ArmorGlowTier(parseAttributes(tierNode));
++				if (tier.isValid())
++					_tiers.add(tier);
++				else
++					LOGGER.warn("Armor glow tier {} ignored, invalid noiseScale, edgePeak or edgeCut.", tier.enchant());
++			});
++		});
++	}
++
++	public void reload()
++	{
++		_tiers.clear();
++		_slots.clear();
++
++		load();
++
++		for (Player player : World.getInstance().getPlayers())
++		{
++			player.sendPacket(_tiersPacket);
++			onUserInfo(player);
++		}
++	}
++
++	/**
++	 * @param player : The {@link Player} to test.
++	 * @return The lowest enchant among the required armor pieces of the {@link Player}, or 0 if a piece is missing or the first tier isn't reached.
++	 */
++	public int getGlowValue(Player player)
++	{
++		if (!_isEnabled || _tiers.isEmpty() || _slots.isEmpty())
++			return 0;
++
++		final Inventory inv = player.getInventory();
++
++		// Legs aren't required with a full armor.
++		final ItemInstance chest = inv.getItemFrom(Paperdoll.CHEST);
++		final boolean isFullArmor = chest != null && chest.getItem().getBodyPart() == Item.SLOT_FULL_ARMOR;
++
++		int value = Integer.MAX_VALUE;
++		for (Paperdoll slot : _slots)
++		{
++			if (slot == Paperdoll.LEGS && isFullArmor)
++				continue;
++
++			final ItemInstance item = inv.getItemFrom(slot);
++			if (item == null)
++				return 0;
++
++			value = Math.min(value, item.getEnchantLevel());
++		}
++		return (value != Integer.MAX_VALUE && value >= _tiers.get(0).enchant()) ? value : 0;
++	}
++
++	/**
++	 * Send the glow tiers and the glow value of the {@link Player} entering the world. Other {@link Player}s receive it through {@link #onSendInfo(Player, Player)}.
++	 * @param player : The {@link Player} entering the world.
++	 */
++	public void onEnterWorld(Player player)
++	{
++		player.sendPacket(_tiersPacket);
++
++		final int value = getGlowValue(player);
++		updateValue(player, value);
++
++		if (value > 0)
++			player.sendPacket(new ExArmorGlow(player.getObjectId(), value));
++	}
++
++	/**
++	 * Called on each UserInfo broadcast (equip, unequip, enchant...). Broadcast the glow value of the {@link Player} if it changed.
++	 * @param player : The {@link Player} to refresh.
++	 */
++	public void onUserInfo(Player player)
++	{
++		final int value = getGlowValue(player);
++		if (updateValue(player, value) != value)
++			player.broadcastPacket(new ExArmorGlow(player.getObjectId(), value));
++	}
++
++	/**
++	 * Called when {@link Player} {@code viewer} starts to see {@link Player} {@code player}.
++	 * @param player : The {@link Player} seen.
++	 * @param viewer : The {@link Player} seeing him.
++	 */
++	public void onSendInfo(Player player, Player viewer)
++	{
++		final int value = getGlowValue(player);
++		if (value > 0)
++			viewer.sendPacket(new ExArmorGlow(player.getObjectId(), value));
++	}
++
++	/**
++	 * @param player : The {@link Player} logging out.
++	 */
++	public void onLogout(Player player)
++	{
++		_values.remove(player.getObjectId());
++	}
++
++	/**
++	 * @param player : The {@link Player} to update.
++	 * @param value : The new glow value.
++	 * @return The previous glow value of the {@link Player}.
++	 */
++	private int updateValue(Player player, int value)
++	{
++		final Integer previous = (value > 0) ? _values.put(player.getObjectId(), value) : _values.remove(player.getObjectId());
++		return (previous == null) ? 0 : previous;
++	}
++
++	public static ArmorGlowManager getInstance()
++	{
++		return SingletonHolder.INSTANCE;
++	}
++
++	private static class SingletonHolder
++	{
++		protected static final ArmorGlowManager INSTANCE = new ArmorGlowManager();
++	}
++}
+diff --git a/aCis_gameserver/java/net/sf/l2j/gameserver/handler/admincommandhandlers/AdminReload.java b/aCis_gameserver/java/net/sf/l2j/gameserver/handler/admincommandhandlers/AdminReload.java
+index 795df291..8e7ba78b 100644
+--- a/aCis_gameserver/java/net/sf/l2j/gameserver/handler/admincommandhandlers/AdminReload.java
++++ b/aCis_gameserver/java/net/sf/l2j/gameserver/handler/admincommandhandlers/AdminReload.java
+@@ -6,6 +6,7 @@ import net.sf.l2j.Config;
+ import net.sf.l2j.gameserver.data.SkillTable;
+ import net.sf.l2j.gameserver.data.cache.CrestCache;
+ import net.sf.l2j.gameserver.data.cache.HtmCache;
++import net.sf.l2j.gameserver.data.manager.ArmorGlowManager;
+ import net.sf.l2j.gameserver.data.manager.BuyListManager;
+ import net.sf.l2j.gameserver.data.manager.CursedWeaponManager;
+ import net.sf.l2j.gameserver.data.manager.ZoneManager;
+@@ -51,6 +52,11 @@ public class AdminReload implements IAdminCommandHandler
+ 					AnnouncementData.getInstance().reload();
+ 					player.sendMessage("The content of announcements.xml has been reloaded.");
+ 				}
++				else if (type.startsWith("armorglow"))
++				{
++					ArmorGlowManager.getInstance().reload();
++					player.sendMessage("Armor glow settings have been reloaded.");
++				}
+ 				else if (type.startsWith("boat"))
+ 				{
+ 					BoatData.getInstance().reload();
+@@ -141,7 +147,7 @@ public class AdminReload implements IAdminCommandHandler
+ 	
+ 	public void sendUsage(Player player)
+ 	{
+-		player.sendMessage("Usage : //reload <admin|announcement|buylist|config>");
++		player.sendMessage("Usage : //reload <admin|announcement|armorglow|buylist|config>");
+ 		player.sendMessage("Usage : //reload <crest|cw|door|htm|item|multisell|npc>");
+ 		player.sendMessage("Usage : //reload <npcwalker|script|skill|teleport|zone>");
+ 	}
+diff --git a/aCis_gameserver/java/net/sf/l2j/gameserver/model/actor/Player.java b/aCis_gameserver/java/net/sf/l2j/gameserver/model/actor/Player.java
+index f5a1be5f..63e5b40c 100644
+--- a/aCis_gameserver/java/net/sf/l2j/gameserver/model/actor/Player.java
++++ b/aCis_gameserver/java/net/sf/l2j/gameserver/model/actor/Player.java
+@@ -32,6 +32,7 @@ import net.sf.l2j.gameserver.communitybbs.CommunityBoard;
+ import net.sf.l2j.gameserver.communitybbs.model.Forum;
+ import net.sf.l2j.gameserver.data.SkillTable;
+ import net.sf.l2j.gameserver.data.SkillTable.FrequentSkill;
++import net.sf.l2j.gameserver.data.manager.ArmorGlowManager;
+ import net.sf.l2j.gameserver.data.manager.CastleManager;
+ import net.sf.l2j.gameserver.data.manager.CoupleManager;
+ import net.sf.l2j.gameserver.data.manager.CursedWeaponManager;
+@@ -2249,6 +2250,8 @@ public final class Player extends Playable
+ 			broadcastPacket(new AbstractNpcInfo.PcMorphInfo(this, getPolymorphTemplate()), false);
+ 		else
+ 			broadcastCharInfo();
++		
++		ArmorGlowManager.getInstance().onUserInfo(this);
+ 	}
+ 	
+ 	public final void broadcastCharInfo()
+@@ -6258,6 +6261,8 @@ public final class Player extends Playable
+ 		
+ 		cleanup();
+ 		store();
++		
++		ArmorGlowManager.getInstance().onLogout(this);
+ 	}
+ 	
+ 	private synchronized void cleanup()
+@@ -6885,6 +6890,8 @@ public final class Player extends Playable
+ 		}
+ 		
+ 		_boatInfo.sendInfo(player);
++		
++		ArmorGlowManager.getInstance().onSendInfo(this, player);
+ 	}
+ 	
+ 	@Override
+diff --git a/aCis_gameserver/java/net/sf/l2j/gameserver/model/records/ArmorGlowTier.java b/aCis_gameserver/java/net/sf/l2j/gameserver/model/records/ArmorGlowTier.java
+new file mode 100644
+index 00000000..e641128c
+--- /dev/null
++++ b/aCis_gameserver/java/net/sf/l2j/gameserver/model/records/ArmorGlowTier.java
+@@ -0,0 +1,49 @@
++package net.sf.l2j.gameserver.model.records;
++
++import net.sf.l2j.commons.data.StatSet;
++
++/**
++ * A glow tier, used once the lowest enchant of the required armor pieces reaches {@code enchant}.
++ * @param enchant : The minimum enchant of the tier.
++ * @param colorMax : The color at the silhouette edge, packed as RGBA.
++ * @param colorMin : The color of the parts facing the camera, packed as RGBA.
++ * @param intensity : The glow strength.
++ * @param extrusion : How far the light shell goes out of the piece.
++ * @param noiseScale : The size of the moving noise spots.
++ * @param noiseSpeed : The speed of the noise.
++ * @param noiseSpeedZ : The speed of the noise along its third axis.
++ * @param edgePeak : Where the glow is the strongest (1.0 = on the silhouette).
++ * @param edgeCut : The cut of the weak glow (0.0 - 0.9).
++ */
++public record ArmorGlowTier(int enchant, int colorMax, int colorMin, double intensity, double extrusion, double noiseScale, double noiseSpeed, double noiseSpeedZ, double edgePeak, double edgeCut)
++{
++	public ArmorGlowTier(StatSet set)
++	{
++		this(set.getInteger("enchant"), parseColor(set.getString("colorMax")), parseColor(set.getString("colorMin")), set.getDouble("intensity", 1.0), set.getDouble("extrusion", 0.15), set.getDouble("noiseScale", 0.15), set.getDouble("noiseSpeed", 0.3), set.getDouble("noiseSpeedZ", 0.4), set.getDouble("edgePeak", 1.0), set.getDouble("edgeCut", 0.0));
++	}
++
++	/**
++	 * @return True if the values can be drawn by the client.
++	 */
++	public boolean isValid()
++	{
++		return noiseScale > 0 && edgePeak > 0 && edgeCut >= 0 && edgeCut < 1;
++	}
++
++	/**
++	 * @param value : The color as "R,G,B,A" (0-255).
++	 * @return The color packed as RGBA.
++	 */
++	private static int parseColor(String value)
++	{
++		final String[] parts = value.split(",");
++		if (parts.length != 4)
++			throw new IllegalArgumentException("Color must be R,G,B,A: " + value);
++
++		int color = 0;
++		for (String part : parts)
++			color = (color << 8) | (Integer.parseInt(part.trim()) & 0xFF);
++
++		return color;
++	}
++}
+diff --git a/aCis_gameserver/java/net/sf/l2j/gameserver/network/clientpackets/EnterWorld.java b/aCis_gameserver/java/net/sf/l2j/gameserver/network/clientpackets/EnterWorld.java
+index c98cbdfb..43bd2d3b 100644
+--- a/aCis_gameserver/java/net/sf/l2j/gameserver/network/clientpackets/EnterWorld.java
++++ b/aCis_gameserver/java/net/sf/l2j/gameserver/network/clientpackets/EnterWorld.java
+@@ -5,6 +5,7 @@ import java.util.Map.Entry;
+ import net.sf.l2j.Config;
+ import net.sf.l2j.gameserver.communitybbs.manager.MailBBSManager;
+ import net.sf.l2j.gameserver.data.SkillTable.FrequentSkill;
++import net.sf.l2j.gameserver.data.manager.ArmorGlowManager;
+ import net.sf.l2j.gameserver.data.manager.CastleManager;
+ import net.sf.l2j.gameserver.data.manager.ClanHallManager;
+ import net.sf.l2j.gameserver.data.manager.CoupleManager;
+@@ -223,6 +224,8 @@ public class EnterWorld extends L2GameClientPacket
+ 		player.sendPacket(new ItemList(player, false));
+ 		player.sendPacket(new ShortCutInit(player));
+ 		
++		ArmorGlowManager.getInstance().onEnterWorld(player);
++		
+ 		// No broadcast needed since the player will already spawn dead to others.
+ 		if (player.isAlikeDead())
+ 			player.sendPacket(new Die(player));
+diff --git a/aCis_gameserver/java/net/sf/l2j/gameserver/network/serverpackets/ExArmorGlow.java b/aCis_gameserver/java/net/sf/l2j/gameserver/network/serverpackets/ExArmorGlow.java
+new file mode 100644
+index 00000000..7019526b
+--- /dev/null
++++ b/aCis_gameserver/java/net/sf/l2j/gameserver/network/serverpackets/ExArmorGlow.java
+@@ -0,0 +1,64 @@
++package net.sf.l2j.gameserver.network.serverpackets;
++
++import java.util.List;
++
++import net.sf.l2j.gameserver.model.records.ArmorGlowTier;
++
++/**
++ * Custom packet, read by the client ArmorGlow.dll (it never reaches the client engine). Holds either the glow tiers, or the glow value of a Player.
++ */
++public class ExArmorGlow extends L2GameServerPacket
++{
++	private static final int TAG = 0x574C4741; // "AGLW"
++
++	private final List<ArmorGlowTier> _tiers;
++	private final int _objectId;
++	private final int _value;
++
++	public ExArmorGlow(List<ArmorGlowTier> tiers)
++	{
++		_tiers = List.copyOf(tiers);
++		_objectId = 0;
++		_value = 0;
++	}
++
++	public ExArmorGlow(int objectId, int value)
++	{
++		_tiers = null;
++		_objectId = objectId;
++		_value = value;
++	}
++
++	@Override
++	protected void writeImpl()
++	{
++		writeC(0xfe);
++		writeH(0xa1);
++		writeD(TAG);
++
++		if (_tiers != null)
++		{
++			writeC(0);
++			writeC(_tiers.size());
++			for (ArmorGlowTier tier : _tiers)
++			{
++				writeD(tier.enchant());
++				writeD(tier.colorMax());
++				writeD(tier.colorMin());
++				writeF(tier.intensity());
++				writeF(tier.extrusion());
++				writeF(tier.noiseScale());
++				writeF(tier.noiseSpeed());
++				writeF(tier.noiseSpeedZ());
++				writeF(tier.edgePeak());
++				writeF(tier.edgeCut());
++			}
++		}
++		else
++		{
++			writeC(1);
++			writeD(_objectId);
++			writeD(_value);
++		}
++	}
++}
