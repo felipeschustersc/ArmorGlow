@@ -1,116 +1,118 @@
 # ArmorGlow
 
-Enchant glow for armor sets on **aCis 409** (Lineage II Interlude).
+**Português** | [English](README.en.md)
 
-When a player wears a full armor set enchanted to a configured level, a soft light shell is drawn around the armor pieces. Animated noise moves over it, and the brightest part sits on the silhouette edge. Every player sees it, not only the owner. Each enchant tier has its own color and settings, and you can change them in game without a restart.
+Brilho de enchant nos sets de armadura para **aCis 409** (Lineage II Interlude).
 
-It has two parts:
+Quando um jogador usa um set completo encantado até o nível configurado, aparece uma camada suave de luz em volta das peças da armadura. Um ruído animado corre sobre ela, e a parte mais forte fica na borda da silhueta. Todos os jogadores veem o brilho, não só o dono. Cada tier de enchant tem cor e ajustes próprios, e dá para mudar tudo com o jogo rodando, sem reiniciar.
 
-| Part | What it does |
+São duas partes:
+
+| Parte | O que faz |
 |---|---|
-| **Server** (`server/ArmorGlow.diff`) | Computes the glow value of each player and sends it to that player and to everyone who can see them. |
-| **Client** (`client/ArmorGlow.dll`) | Reads that packet and draws the glow with its own Direct3D 9 shaders. |
+| **Servidor** (`server/ArmorGlow.diff`) | Calcula o valor de brilho de cada jogador e envia para ele e para todos que o veem. |
+| **Cliente** (`client/ArmorGlow.dll`) | Lê esse pacote e desenha o brilho com shaders Direct3D 9 próprios. |
 
-No `interface.u` or `.dat` change is needed.
+Não precisa mexer no `interface.u` nem em nenhum `.dat`.
 
 ---
 
-## How it works
+## Como funciona
 
-### Server
+### Servidor
 
-- The **glow value** of a player is the **lowest enchant** among the required armor pieces (`slots` in `armorGlow.xml`). Legs are skipped when the chest is a full armor.
-- If a piece is missing, or the value is below the first tier, the value is 0 (no glow).
-- The value is sent:
-  - to the player, on enter world;
-  - to the player and the players around them, when it changes (equip, unequip, enchant). Each `UserInfo` broadcast checks for a change;
-  - to a player who starts seeing them (`Player.sendInfo`).
-- The tier table (colors and shader values) is sent on enter world and again after `//reload armorglow`.
-- The client picks the tier from the value: the highest tier whose `enchant` is reached.
+- O **valor de brilho** de um jogador é o **menor enchant** entre as peças obrigatórias (`slots` no `armorGlow.xml`). A calça não conta quando o peito é de corpo inteiro (full armor).
+- Se faltar alguma peça, ou se o valor não chegar ao primeiro tier, o valor é 0 (sem brilho).
+- O valor é enviado:
+  - para o próprio jogador, ao entrar no mundo;
+  - para o jogador e para quem está em volta, quando muda (equipar, desequipar, encantar). Cada envio de `UserInfo` confere se mudou;
+  - para quem passa a ver o jogador (`Player.sendInfo`).
+- A tabela de tiers (cores e valores do shader) é enviada ao entrar no mundo e de novo depois de `//reload armorglow`.
+- O cliente escolhe o tier pelo valor: o maior tier cujo `enchant` foi alcançado.
 
-### Packet `ExArmorGlow`
+### Pacote `ExArmorGlow`
 
-`0xFE`, `H 0xA1`, `D 0x574C4741` ("AGLW"), `C type`, then:
+`0xFE`, `H 0xA1`, `D 0x574C4741` ("AGLW"), `C tipo`, e depois:
 
-| type | content |
+| tipo | conteúdo |
 |---|---|
-| 0 - tiers | `C count`, then `count` x { `D enchant`, `D colorMax (RGBA)`, `D colorMin (RGBA)`, `F intensity`, `F extrusion`, `F noiseScale`, `F noiseSpeed`, `F noiseSpeedZ`, `F edgePeak`, `F edgeCut` } |
-| 1 - player | `D objectId`, `D value` (0 = no glow) |
+| 0 - tiers | `C quantidade`, depois `quantidade` x { `D enchant`, `D colorMax (RGBA)`, `D colorMin (RGBA)`, `F intensity`, `F extrusion`, `F noiseScale`, `F noiseSpeed`, `F noiseSpeedZ`, `F edgePeak`, `F edgeCut` } |
+| 1 - jogador | `D objectId`, `D valor` (0 = sem brilho) |
 
-The DLL takes the packet in `UNetworkHandler::AddNetworkQueue`, so the client engine never sees it. Clients without the DLL receive it as an unknown extended packet (not tested).
+A DLL pega o pacote no `UNetworkHandler::AddNetworkQueue`, então a engine do cliente nunca o vê. Clientes sem a DLL recebem um pacote estendido desconhecido (não testado).
 
-### Client (`ArmorGlow.dll`)
+### Cliente (`ArmorGlow.dll`)
 
-- `USubSkeletalMeshInstance::Render` marks when a part (boots, legs, chest, gloves) of a player with a glow tier is being drawn. The player is found through `UNetworkHandler::GetUser`.
-- `FD3DRenderInterface::DrawPrimitive` and `IDirect3DDevice9::DrawIndexedPrimitive` capture that draw: matrices, render states and texture stages.
-- Right after the normal draw, the same mesh is drawn again with the ArmorGlow shaders:
-  - a shell pushed out along the normal;
-  - additive blending;
-  - the alpha of the piece itself, so cutouts and transparency are respected;
-  - a color that goes from `colorMin` (facing the camera) to `colorMax` (silhouette), crossed by animated simplex noise.
-- It works with `GPUAnimation=True` and `False`. With GPU skinning, the bone matrices are copied from the game's skinning shader and the skinning is done again in the glow shader.
-- Shadows are skipped (`UShadowBitmapMaterial::Get`). Device resources are released on `UD3DRenderDevice::Flush`.
-- The DLL is loaded by `l2.exe` through its import table. Apart from that one import entry in `l2.exe`, no game file is changed.
-
----
-
-## Requirements
-
-- aCis 409 (the diff was made against a clean 409).
-- An Interlude client with the usual `Engine.dll` / `D3DDrv.dll` (Direct3D 9 renderer). The DLL checks the `D3DDrv.dll` version and turns itself off on an unknown one.
-- A video card with Shader Model 3.0.
-- Windows 10/11 (the DLL uses the Universal C Runtime, which also exists on Windows 7/8 with updates).
+- O `USubSkeletalMeshInstance::Render` marca quando uma parte (botas, calça, peito, luvas) de um jogador com tier de brilho está sendo desenhada. O jogador é achado pelo `UNetworkHandler::GetUser`.
+- O `FD3DRenderInterface::DrawPrimitive` e o `IDirect3DDevice9::DrawIndexedPrimitive` capturam esse desenho: matrizes, render states e estágios de textura.
+- Logo depois do desenho normal, a mesma malha é desenhada de novo com os shaders do ArmorGlow:
+  - uma casca empurrada para fora ao longo da normal;
+  - mistura aditiva;
+  - o alpha da própria peça, então recortes e transparências são respeitados;
+  - uma cor que vai do `colorMin` (de frente para a câmera) ao `colorMax` (na silhueta), cortada por um ruído simplex animado.
+- Funciona com `GPUAnimation=True` e `False`. Com o skin na placa de vídeo, as matrizes dos ossos são copiadas do shader de skin do jogo e o skin é refeito no shader do brilho.
+- As sombras são ignoradas (`UShadowBitmapMaterial::Get`). Os recursos do device são liberados no `UD3DRenderDevice::Flush`.
+- A DLL é carregada pelo `l2.exe` pela tabela de imports. Fora essa entrada de import no `l2.exe`, nenhum arquivo do jogo é alterado.
 
 ---
 
-## Installation
+## Requisitos
 
-### 1. Server
+- aCis 409 (o diff foi feito sobre um 409 limpo).
+- Cliente Interlude com o `Engine.dll` / `D3DDrv.dll` comuns (renderizador Direct3D 9). A DLL confere a versão do `D3DDrv.dll` e se desliga se não reconhecer.
+- Placa de vídeo com Shader Model 3.0.
+- Windows 10/11 (a DLL usa o Universal C Runtime, que também existe no Windows 7/8 atualizado).
 
-From the folder that holds `aCis_gameserver` and `aCis_datapack`:
+---
+
+## Instalação
+
+### 1. Servidor
+
+Na pasta que contém `aCis_gameserver` e `aCis_datapack`:
 
 ```
 git apply ArmorGlow.diff
 ```
 
-You can also use Eclipse: *Team > Apply Patch* on the workspace.
+Também dá para usar o Eclipse: *Team > Apply Patch* no workspace.
 
-The patch:
+O patch:
 
-| File | Change |
+| Arquivo | Mudança |
 |---|---|
-| `data/manager/ArmorGlowManager.java` | new: loads the XML, computes and sends the glow |
-| `model/records/ArmorGlowTier.java` | new: one tier of the XML |
-| `network/serverpackets/ExArmorGlow.java` | new: the packet |
-| `aCis_datapack/data/xml/armorGlow.xml` | new: settings |
-| `Player.java` | `broadcastUserInfo`, `sendInfo`, `deleteMe`: one call each |
-| `EnterWorld.java` | sends the tiers and the player's own value |
-| `GameServer.java` | loads the manager on startup |
+| `data/manager/ArmorGlowManager.java` | novo: lê o XML, calcula e envia o brilho |
+| `model/records/ArmorGlowTier.java` | novo: um tier do XML |
+| `network/serverpackets/ExArmorGlow.java` | novo: o pacote |
+| `aCis_datapack/data/xml/armorGlow.xml` | novo: configuração |
+| `Player.java` | `broadcastUserInfo`, `sendInfo`, `deleteMe`: uma chamada em cada |
+| `EnterWorld.java` | envia os tiers e o valor do próprio jogador |
+| `GameServer.java` | carrega o manager na inicialização |
 | `AdminReload.java` | `//reload armorglow` |
 
-Compile the gameserver. Then copy `armorGlow.xml` to `gameserver/data/xml/` on your server if your build doesn't do it.
+Compile o gameserver. Depois copie o `armorGlow.xml` para `gameserver/data/xml/` do seu servidor, se o seu build não fizer isso.
 
-### 2. Client
+### 2. Cliente
 
-1. Copy `client/ArmorGlow.dll` and `client/ArmorGlow.ini` to the client `system` folder.
-2. Add the DLL to the import table of `l2.exe`, so the game loads it at start (Python 3 and `pip install pefile` are needed):
+1. Copie `client/ArmorGlow.dll` e `client/ArmorGlow.ini` para a pasta `system` do cliente.
+2. Adicione a DLL na tabela de imports do `l2.exe`, para o jogo carregá-la ao abrir (precisa de Python 3 e `pip install pefile`):
 
    ```
-   py -3 dll\tools\add_import.py "C:\path\to\client\system\l2.exe"
+   py -3 dll\tools\add_import.py "C:\caminho\do\cliente\system\l2.exe"
    ```
 
-   - The script keeps a copy as `l2.exe.bak`.
-   - It changes nothing if the import is already there.
-   - It writes a new import table into the free space at the end of the last section of the exe. The original imports keep their addresses.
-   - Give your players the patched `l2.exe`.
+   - O script guarda uma cópia como `l2.exe.bak`.
+   - Não muda nada se o import já existir.
+   - Ele grava uma tabela de imports nova no espaço livre do fim da última seção do exe. Os imports originais mantêm os endereços.
+   - Distribua o `l2.exe` alterado para os seus jogadores.
 
-You can also load `ArmorGlow.dll` with any DLL loader your client already has. No function needs to be called; loading it is enough.
+Também dá para carregar o `ArmorGlow.dll` com qualquer loader de DLL que o seu cliente já tenha. Nenhuma função precisa ser chamada; basta a DLL ser carregada.
 
 ---
 
-## Configuration
+## Configuração
 
-### `data/xml/armorGlow.xml` (server)
+### `data/xml/armorGlow.xml` (servidor)
 
 ```xml
 <settings enabled="true" slots="HEAD;GLOVES;CHEST;LEGS;FEET"/>
@@ -120,77 +122,77 @@ You can also load `ArmorGlow.dll` with any DLL loader your client already has. N
 	noiseSpeedZ="0.4" edgePeak="1.0" edgeCut="0.0"/>
 ```
 
-| Attribute | Meaning |
+| Atributo | Significado |
 |---|---|
-| `enabled` | Turns the system on/off. |
-| `slots` | Armor pieces that must be worn. The glow uses the lowest enchant among them. |
-| `enchant` | Minimum value for the tier (up to 8 tiers). |
-| `colorMax` | Color at the silhouette edge, `R,G,B,A` (0-255). The alpha scales the color. |
-| `colorMin` | Color of the parts facing the camera, `R,G,B,A`. |
-| `intensity` | Glow strength (the color is capped at 50% before this multiplier). Default `1.0`. |
-| `extrusion` | How far the shell goes out of the piece (0 = stuck to it). Default `0.15`. |
-| `noiseScale` | Size of the moving noise spots (smaller = smaller spots). Default `0.15`. |
-| `noiseSpeed`, `noiseSpeedZ` | Speed of the noise. Defaults `0.3` and `0.4`. |
-| `edgePeak` | Where the glow is strongest (1.0 = on the silhouette, 0.5 = further inside). Default `1.0`. |
-| `edgeCut` | Cuts the weak glow (0.0 - 0.9; 0.3 keeps only the outline). Default `0.0`. |
+| `enabled` | Liga/desliga o sistema. |
+| `slots` | Peças que precisam estar equipadas. O brilho usa o menor enchant entre elas. |
+| `enchant` | Valor mínimo do tier (até 8 tiers). |
+| `colorMax` | Cor na borda da silhueta, `R,G,B,A` (0-255). O alpha escala a cor. |
+| `colorMin` | Cor das partes viradas para a câmera, `R,G,B,A`. |
+| `intensity` | Força do brilho (a cor é limitada a 50% antes deste multiplicador). Padrão `1.0`. |
+| `extrusion` | Quanto a casca sai para fora da peça (0 = colada). Padrão `0.15`. |
+| `noiseScale` | Tamanho das manchas do ruído (menor = manchas menores). Padrão `0.15`. |
+| `noiseSpeed`, `noiseSpeedZ` | Velocidade do ruído. Padrões `0.3` e `0.4`. |
+| `edgePeak` | Onde o brilho é mais forte (1.0 = na silhueta, 0.5 = mais para dentro). Padrão `1.0`. |
+| `edgeCut` | Corta o brilho fraco (0.0 - 0.9; 0.3 deixa só o contorno). Padrão `0.0`. |
 
-Attributes after `colorMin` are optional. After editing, run **`//reload armorglow`** in game: the new tiers are sent to everyone online and every player's value is checked again.
+Os atributos depois do `colorMin` são opcionais. Depois de editar, use **`//reload armorglow`** no jogo: os tiers novos vão para todos que estão online e o valor de cada jogador é conferido de novo.
 
-The helmet can be part of `slots` (it counts for the value), but only boots, legs, chest and gloves glow.
+O elmo pode estar nos `slots` (conta para o valor), mas só botas, calça, peito e luvas brilham.
 
-### `system/ArmorGlow.ini` (client)
+### `system/ArmorGlow.ini` (cliente)
 
-| Key | Meaning |
+| Chave | Significado |
 |---|---|
-| `Enabled` | `0` turns the glow off on this client. |
-| `Parts` | Bit mask of the pieces that glow: 1 boots, 2 legs, 4 chest, 8 gloves (15 = all). |
-| `ActorFade` | `1` = the glow follows the character's fade-out transparency. |
-| `Log` | `1` = writes `system/ArmorGlow.log` (hooks, first glow drawn, and why a draw was skipped). |
+| `Enabled` | `0` desliga o brilho neste cliente. |
+| `Parts` | Máscara de bits das peças que brilham: 1 botas, 2 calça, 4 peito, 8 luvas (15 = todas). |
+| `ActorFade` | `1` = o brilho acompanha a transparência do personagem quando ele some (fade). |
+| `Log` | `1` = grava `system/ArmorGlow.log` (hooks, primeiro brilho desenhado e o motivo de cada desenho ignorado). |
 
 ---
 
-## Building the DLL
+## Compilando a DLL
 
-Needs [zig](https://ziglang.org) (used as a C compiler for 32-bit Windows) and Python 3. The shaders are compiled with the Windows `d3dcompiler_47.dll`.
+Precisa do [zig](https://ziglang.org) (usado como compilador C para Windows 32 bits) e do Python 3. Os shaders são compilados com o `d3dcompiler_47.dll` do Windows.
 
 ```
 cd dll
-build.bat                              (only builds dll\ArmorGlow.dll)
-build.bat "C:\path\to\client\system"   (builds and copies the DLL and the ini there)
+build.bat                                   (só compila o dll\ArmorGlow.dll)
+build.bat "C:\caminho\do\cliente\system"    (compila e copia a DLL e o ini para lá)
 ```
 
-If `zig` is not in the `PATH`, set `ZIG` to the full path of `zig.exe`.
+Se o `zig` não estiver no `PATH`, defina a variável `ZIG` com o caminho completo do `zig.exe`.
 
-| Path | Content |
+| Caminho | Conteúdo |
 |---|---|
-| `src/main.c` | Entry point, `ArmorGlow.ini`, log, packet hook. |
-| `src/glow.c` | Render hooks, capture of the native draw, glow pass. |
-| `shaders/*.hlsl` | Vertex shaders (CPU and GPU skinning) and the pixel shader. `tools/mk_shaders.py` compiles them into `src/shaders.h`. |
-| `tools/add_import.py` | Adds `ArmorGlow.dll` to the import table of `l2.exe`. |
-| `minhook/` | MinHook, used for the function hooks. |
+| `src/main.c` | Entrada, `ArmorGlow.ini`, log, hook do pacote. |
+| `src/glow.c` | Hooks de render, captura do desenho original, passada do brilho. |
+| `shaders/*.hlsl` | Vertex shaders (skin na CPU e na placa) e o pixel shader. O `tools/mk_shaders.py` compila para `src/shaders.h`. |
+| `tools/add_import.py` | Adiciona o `ArmorGlow.dll` na tabela de imports do `l2.exe`. |
+| `minhook/` | MinHook, usado nos hooks de funções. |
 
 ---
 
-## Troubleshooting
+## Problemas comuns
 
-Set `Log=1` in `ArmorGlow.ini` and check `system/ArmorGlow.log`:
+Coloque `Log=1` no `ArmorGlow.ini` e veja o `system/ArmorGlow.log`:
 
-| Log line | Meaning |
+| Linha no log | Significado |
 |---|---|
-| `ready` | All hooks are in place. |
-| `unknown D3DDrv.dll version, glow disabled` | The client has a different renderer build. |
-| `video card without shader model 3.0` | The card can't run the glow shaders. |
-| `first glowing piece found` / `first glow drawn` | The glow works. |
-| `skipped: ...` | A draw that couldn't be reproduced, with the reason. |
+| `ready` | Todos os hooks estão no lugar. |
+| `unknown D3DDrv.dll version, glow disabled` | O cliente tem outra versão do renderizador. |
+| `video card without shader model 3.0` | A placa não roda os shaders do brilho. |
+| `first glowing piece found` / `first glow drawn` | O brilho está funcionando. |
+| `skipped: ...` | Um desenho que não pôde ser reproduzido, com o motivo. |
 
-If nothing glows and there is no `first glowing piece found` line, check two things:
+Se nada brilhar e não houver a linha `first glowing piece found`, confira duas coisas:
 
-- the server sent a value: all pieces of `slots` are worn and the lowest enchant reaches the first tier;
-- `l2.exe` imports `ArmorGlow.dll`: the log file must exist at all.
+- o servidor enviou um valor: todas as peças de `slots` estão equipadas e o menor enchant chega ao primeiro tier;
+- o `l2.exe` importa o `ArmorGlow.dll`: o arquivo de log precisa existir.
 
 ---
 
-## Credits
+## Créditos
 
-- [MinHook](https://github.com/TsudaKageyu/minhook) by Tsuda Kageyu (BSD 2-Clause, see `dll/minhook/LICENSE.txt`). Changed here so `MH_EnableHook` enumerates only the threads of the game process (`NtGetNextThread`) instead of a Toolhelp snapshot of the whole system, which froze the game for ~100 ms per hook.
-- 3D simplex noise from [webgl-noise](https://github.com/ashima/webgl-noise) by Ian McEwan / Ashima Arts (MIT).
+- [MinHook](https://github.com/TsudaKageyu/minhook), de Tsuda Kageyu (BSD 2-Clause, veja `dll/minhook/LICENSE.txt`). Alterado aqui para o `MH_EnableHook` percorrer só as threads do processo do jogo (`NtGetNextThread`), em vez de uma lista Toolhelp de todas as threads do sistema, que congelava o jogo por ~100 ms a cada hook.
+- Ruído simplex 3D do [webgl-noise](https://github.com/ashima/webgl-noise), de Ian McEwan / Ashima Arts (MIT).
