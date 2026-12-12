@@ -4,7 +4,7 @@
 
 Enchant glow for armor sets on **aCis 409** (Lineage II Interlude).
 
-When a player wears a full armor set enchanted to a configured level, a soft light shell is drawn around the armor pieces. Animated noise moves over it, and the brightest part sits on the silhouette edge. Every player sees it, not only the owner. Each enchant tier has its own color and settings, and you can change them in game without a restart.
+When a player wears a full armor set enchanted to a configured level, a soft light shell is drawn around the armor pieces. Animated noise moves over it, and the brightest part sits on the silhouette edge. Every player sees it, not only the owner. Each enchant tier has its own color and settings. You can also turn on a config with one color for each level, from +1 to +30. Everything can be changed in game without a restart.
 
 It has two parts:
 
@@ -27,7 +27,7 @@ No `interface.u` or `.dat` change is needed.
   - to the player, on enter world;
   - to the player and the players around them, when it changes (equip, unequip, enchant). Each `UserInfo` broadcast checks for a change;
   - to a player who starts seeing them (`Player.sendInfo`).
-- The tier table (colors and shader values) is sent on enter world and again after `//reload armorglow`.
+- The tier table (colors and shader values) comes from `armorGlow.xml`, or from `armorGlowCustom.xml` when it is turned on. It is sent on enter world and again after `//reload armorglow`.
 - The client picks the tier from the value: the highest tier whose `enchant` is reached.
 
 ### Packet `ExArmorGlow`
@@ -36,7 +36,7 @@ No `interface.u` or `.dat` change is needed.
 
 | type | content |
 |---|---|
-| 0 - tiers | `C count`, then `count` x { `D enchant`, `D colorMax (RGBA)`, `D colorMin (RGBA)`, `F intensity`, `F extrusion`, `F noiseScale`, `F noiseSpeed`, `F noiseSpeedZ`, `F edgePeak`, `F edgeCut` } |
+| 0 - tiers | `C count` (up to 32), then `count` x { `D enchant`, `D colorMax (RGBA)`, `D colorMin (RGBA)`, `F intensity`, `F extrusion`, `F noiseScale`, `F noiseSpeed`, `F noiseSpeedZ`, `F edgePeak`, `F edgeCut` } |
 | 1 - player | `D objectId`, `D value` (0 = no glow) |
 
 The DLL takes the packet in `UNetworkHandler::AddNetworkQueue`, so the client engine never sees it. Clients without the DLL receive it as an unknown extended packet (not tested).
@@ -81,16 +81,17 @@ The patch:
 
 | File | Change |
 |---|---|
-| `data/manager/ArmorGlowManager.java` | new: loads the XML, computes and sends the glow |
+| `data/manager/ArmorGlowManager.java` | new: loads the XMLs, computes and sends the glow |
 | `model/records/ArmorGlowTier.java` | new: one tier of the XML |
 | `network/serverpackets/ExArmorGlow.java` | new: the packet |
 | `aCis_datapack/data/xml/armorGlow.xml` | new: settings |
+| `aCis_datapack/data/xml/armorGlowCustom.xml` | new: one color per enchant level (off by default) |
 | `Player.java` | `broadcastUserInfo`, `sendInfo`, `deleteMe`: one call each |
 | `EnterWorld.java` | sends the tiers and the player's own value |
 | `GameServer.java` | loads the manager on startup |
 | `AdminReload.java` | `//reload armorglow` |
 
-Compile the gameserver. Then copy `armorGlow.xml` to `gameserver/data/xml/` on your server if your build doesn't do it.
+Compile the gameserver. Then copy `armorGlow.xml` and `armorGlowCustom.xml` to `gameserver/data/xml/` on your server if your build doesn't do it.
 
 ### 2. Client
 
@@ -139,6 +140,32 @@ You can also load `ArmorGlow.dll` with any DLL loader your client already has. N
 Attributes after `colorMin` are optional. After editing, run **`//reload armorglow`** in game: the new tiers are sent to everyone online and every player's value is checked again.
 
 The helmet can be part of `slots` (it counts for the value), but only boots, legs, chest and gloves glow.
+
+### `data/xml/armorGlowCustom.xml` (server, optional)
+
+One color for each enchant level, from +1 to +30: a full +4 set gets one color, +5 another, +6 another, and so on.
+
+```xml
+<settings enabled="false" intensity="1.0" extrusion="0.15" noiseScale="0.15" noiseSpeed="0.3" noiseSpeedZ="0.4" edgePeak="1.0" edgeCut="0.0"/>
+
+<enchant level="4" colorMax="175,240,255,84" colorMin="137,233,255,0"/>
+<enchant level="5" colorMax="170,255,255,85" colorMin="131,255,255,0"/>
+<enchant level="6" colorMax="164,255,238,86" colorMin="126,255,231,0"/>
+```
+
+- `enabled="false"`: the file is ignored and the tiers of `armorGlow.xml` are used.
+- `enabled="true"`: the `enchant` lines **replace** the tiers of `armorGlow.xml`. The `enabled` and `slots` settings of `armorGlow.xml` still apply.
+- The attributes of `settings` (`intensity`, `extrusion`, `noiseScale`, `noiseSpeed`, `noiseSpeedZ`, `edgePeak`, `edgeCut`) are the defaults for every line. Any of them can be written on an `enchant` line to change that level only.
+
+| Attribute | Meaning |
+|---|---|
+| `level` | Enchant level, 1 to 30. The lowest enchant among the pieces counts, as in `armorGlow.xml`. |
+| `colorMax` | Color at the silhouette edge, `R,G,B,A` (0-255). |
+| `colorMin` | Color of the parts facing the camera, `R,G,B,A`. |
+
+A level without a line uses the line of the closest lower level. Below the first line there is no glow, so delete the +1, +2... lines to start the glow at a higher enchant. Above +30 the +30 line is used. The file ships with all 30 lines filled in, with a color scale from blue to purple.
+
+This needs the current `ArmorGlow.dll`, which handles up to 32 tiers. An older DLL reads only the first 8: with it, everything above +8 keeps the +8 color.
 
 ### `system/ArmorGlow.ini` (client)
 

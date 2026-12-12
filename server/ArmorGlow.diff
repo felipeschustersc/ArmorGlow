@@ -42,6 +42,65 @@ index 00000000..3fccab05
 +		intensity="1.0" extrusion="0.15" noiseScale="0.15" noiseSpeed="0.3"
 +		noiseSpeedZ="0.4" edgePeak="1.0" edgeCut="0.0"/>
 +</list>
+diff --git a/aCis_datapack/data/xml/armorGlowCustom.xml b/aCis_datapack/data/xml/armorGlowCustom.xml
+new file mode 100644
+index 00000000..29587271
+--- /dev/null
++++ b/aCis_datapack/data/xml/armorGlowCustom.xml
+@@ -0,0 +1,53 @@
++<?xml version='1.0' encoding='utf-8'?>
++<!--
++	Armor glow by enchant level: one color for each enchant, from +1 to +30.
++	When enabled, the tiers of armorGlow.xml are NOT used, these lines are used instead. The settings of armorGlow.xml (enabled, slots) still apply.
++	Reload in game with //reload armorglow.
++
++	settings
++		enabled : true / false. false = armorGlow.xml tiers are used.
++		intensity, extrusion, noiseScale, noiseSpeed, noiseSpeedZ, edgePeak, edgeCut : default values for every enchant line below (see armorGlow.xml for their meaning).
++
++	enchant
++		level : enchant level, 1 to 30. The glow uses the LOWEST enchant among the armor pieces (set +4 = every piece at +4 or more).
++		colorMax : color at the silhouette edge, R,G,B,A (0-255). The alpha scales the color.
++		colorMin : color of the parts facing the camera, R,G,B,A (0-255).
++		Any attribute of settings above can also be written here to change it for that level only.
++
++	A level without a line uses the line of the closest lower level; below the first line there is no glow.
++	Above +30 the +30 line is used. Delete the low lines (+1, +2...) to start the glow at a higher enchant.
++-->
++<list>
++	<settings enabled="false" intensity="1.0" extrusion="0.15" noiseScale="0.15" noiseSpeed="0.3" noiseSpeedZ="0.4" edgePeak="1.0" edgeCut="0.0"/>
++
++	<enchant level="1" colorMax="191,209,255,80" colorMin="153,181,255,0"/>
++	<enchant level="2" colorMax="185,217,255,81" colorMin="147,197,255,0"/>
++	<enchant level="3" colorMax="180,228,255,82" colorMin="142,214,255,0"/>
++	<enchant level="4" colorMax="175,240,255,84" colorMin="137,233,255,0"/>
++	<enchant level="5" colorMax="170,255,255,85" colorMin="131,255,255,0"/>
++	<enchant level="6" colorMax="164,255,238,86" colorMin="126,255,231,0"/>
++	<enchant level="7" colorMax="159,255,220,88" colorMin="121,255,206,0"/>
++	<enchant level="8" colorMax="154,255,200,89" colorMin="116,255,179,0"/>
++	<enchant level="9" colorMax="149,255,178,91" colorMin="110,255,151,0"/>
++	<enchant level="10" colorMax="143,255,154,92" colorMin="105,255,120,0"/>
++	<enchant level="11" colorMax="147,255,138,93" colorMin="112,255,100,0"/>
++	<enchant level="12" colorMax="164,255,133,95" colorMin="136,255,94,0"/>
++	<enchant level="13" colorMax="183,255,127,96" colorMin="162,255,89,0"/>
++	<enchant level="14" colorMax="204,255,122,97" colorMin="190,255,84,0"/>
++	<enchant level="15" colorMax="227,255,117,99" colorMin="219,255,79,0"/>
++	<enchant level="16" colorMax="252,255,112,100" colorMin="251,255,73,0"/>
++	<enchant level="17" colorMax="255,231,106,102" colorMin="255,225,68,0"/>
++	<enchant level="18" colorMax="255,202,101,103" colorMin="255,189,63,0"/>
++	<enchant level="19" colorMax="255,172,96,104" colorMin="255,152,58,0"/>
++	<enchant level="20" colorMax="255,140,91,106" colorMin="255,113,52,0"/>
++	<enchant level="21" colorMax="255,106,85,107" colorMin="255,72,47,0"/>
++	<enchant level="22" colorMax="255,80,90,108" colorMin="255,42,54,0"/>
++	<enchant level="23" colorMax="255,75,118,110" colorMin="255,36,89,0"/>
++	<enchant level="24" colorMax="255,69,147,111" colorMin="255,31,125,0"/>
++	<enchant level="25" colorMax="255,64,178,113" colorMin="255,26,163,0"/>
++	<enchant level="26" colorMax="255,59,211,114" colorMin="255,21,203,0"/>
++	<enchant level="27" colorMax="255,54,246,115" colorMin="255,15,245,0"/>
++	<enchant level="28" colorMax="226,48,255,117" colorMin="220,10,255,0"/>
++	<enchant level="29" colorMax="187,43,255,118" colorMin="175,5,255,0"/>
++	<enchant level="30" colorMax="146,38,255,120" colorMin="127,0,255,0"/>
++</list>
 diff --git a/aCis_gameserver/java/net/sf/l2j/gameserver/GameServer.java b/aCis_gameserver/java/net/sf/l2j/gameserver/GameServer.java
 index bf24b43b..fc9df106 100644
 --- a/aCis_gameserver/java/net/sf/l2j/gameserver/GameServer.java
@@ -64,13 +123,15 @@ index bf24b43b..fc9df106 100644
  		SoulCrystalData.getInstance();
 diff --git a/aCis_gameserver/java/net/sf/l2j/gameserver/data/manager/ArmorGlowManager.java b/aCis_gameserver/java/net/sf/l2j/gameserver/data/manager/ArmorGlowManager.java
 new file mode 100644
-index 00000000..1ee3d9dc
+index 00000000..31f9fec0
 --- /dev/null
 +++ b/aCis_gameserver/java/net/sf/l2j/gameserver/data/manager/ArmorGlowManager.java
-@@ -0,0 +1,203 @@
+@@ -0,0 +1,267 @@
 +package net.sf.l2j.gameserver.data.manager;
 +
++import java.nio.file.Files;
 +import java.nio.file.Path;
++import java.nio.file.Paths;
 +import java.util.ArrayList;
 +import java.util.Comparator;
 +import java.util.EnumSet;
@@ -96,20 +157,28 @@ index 00000000..1ee3d9dc
 +/**
 + * Loads the armor glow settings (armorGlow.xml) and sends the glow of each {@link Player} to the clients, where it is drawn by ArmorGlow.dll.<br>
 + * <br>
++ * When enabled, armorGlowCustom.xml (one color per enchant level, +1 to +30) replaces the tiers of armorGlow.xml. Its settings (enabled, slots) are still used.<br>
++ * <br>
 + * The glow value of a {@link Player} is the lowest enchant among the required armor pieces, or 0 if a piece is missing or the first tier isn't reached. The client picks the tier
 + * from it. The value is sent to the {@link Player} and to all {@link Player}s seeing him.
 + */
 +public class ArmorGlowManager implements IXmlReader
 +{
 +	private static final int MAX_TIERS = 8;
++	private static final int MAX_CUSTOM_LEVEL = 30;
++
++	private static final String FILE = "./data/xml/armorGlow.xml";
++	private static final String CUSTOM_FILE = "./data/xml/armorGlowCustom.xml";
 +
 +	private final List<ArmorGlowTier> _tiers = new ArrayList<>();
++	private final Map<Integer, ArmorGlowTier> _customTiers = new ConcurrentHashMap<>();
 +	private final Set<Paperdoll> _slots = EnumSet.noneOf(Paperdoll.class);
 +
 +	// The last value broadcasted for each Player, only if > 0.
 +	private final Map<Integer, Integer> _values = new ConcurrentHashMap<>();
 +
 +	private boolean _isEnabled;
++	private boolean _isCustomEnabled;
 +	private ExArmorGlow _tiersPacket;
 +
 +	protected ArmorGlowManager()
@@ -120,19 +189,36 @@ index 00000000..1ee3d9dc
 +	@Override
 +	public void load()
 +	{
-+		parseFile("./data/xml/armorGlow.xml");
++		parseFile(FILE);
++
++		if (Files.exists(Paths.get(CUSTOM_FILE)))
++			parseFile(CUSTOM_FILE);
++
++		// The custom file, if enabled, replaces the tiers of the main file.
++		if (_isCustomEnabled)
++		{
++			_tiers.clear();
++			_tiers.addAll(_customTiers.values());
++		}
++		_customTiers.clear();
 +
 +		_tiers.sort(Comparator.comparingInt(ArmorGlowTier::enchant));
-+		while (_tiers.size() > MAX_TIERS)
++		while (!_isCustomEnabled && _tiers.size() > MAX_TIERS)
 +			LOGGER.warn("Armor glow tier {} ignored, the client handles {} tiers at most.", _tiers.remove(MAX_TIERS).enchant(), MAX_TIERS);
 +
 +		_tiersPacket = new ExArmorGlow(_tiers);
-+		LOGGER.info("Loaded {} armor glow tiers.", _tiers.size());
++		LOGGER.info("Loaded {} armor glow tiers{}.", _tiers.size(), (_isCustomEnabled) ? " from armorGlowCustom.xml" : "");
 +	}
 +
 +	@Override
 +	public void parseDocument(Document doc, Path path)
 +	{
++		if (path.getFileName().toString().equalsIgnoreCase("armorGlowCustom.xml"))
++		{
++			parseCustomDocument(doc);
++			return;
++		}
++
 +		forEach(doc, "list", listNode ->
 +		{
 +			forEach(listNode, "settings", settingsNode ->
@@ -160,10 +246,47 @@ index 00000000..1ee3d9dc
 +		});
 +	}
 +
++	/**
++	 * Parse armorGlowCustom.xml : one {@link ArmorGlowTier} per enchant level. The optional attributes of the settings node are the defaults of each enchant node.
++	 * @param doc : The {@link Document} to parse.
++	 */
++	private void parseCustomDocument(Document doc)
++	{
++		forEach(doc, "list", listNode ->
++		{
++			final StatSet defaults = new StatSet();
++			forEach(listNode, "settings", settingsNode ->
++			{
++				defaults.putAll(parseAttributes(settingsNode));
++				_isCustomEnabled = defaults.getBool("enabled", false);
++			});
++			forEach(listNode, "enchant", enchantNode ->
++			{
++				final StatSet set = new StatSet(defaults);
++				set.putAll(parseAttributes(enchantNode));
++
++				final int level = set.getInteger("level", 0);
++				if (level < 1 || level > MAX_CUSTOM_LEVEL)
++				{
++					LOGGER.warn("Custom armor glow enchant ignored, level must be 1-{}: {}.", MAX_CUSTOM_LEVEL, set.getString("level", ""));
++					return;
++				}
++				set.set("enchant", level);
++
++				final ArmorGlowTier tier = new ArmorGlowTier(set);
++				if (!tier.isValid())
++					LOGGER.warn("Custom armor glow enchant +{} ignored, invalid noiseScale, edgePeak or edgeCut.", level);
++				else if (_customTiers.put(level, tier) != null)
++					LOGGER.warn("Custom armor glow enchant +{} is defined twice, the last one is used.", level);
++			});
++		});
++	}
++
 +	public void reload()
 +	{
 +		_tiers.clear();
 +		_slots.clear();
++		_isCustomEnabled = false;
 +
 +		load();
 +

@@ -16,7 +16,7 @@
 
 #define PACKET_SUB_ID 0xA1
 #define PACKET_TAG    0x574C4741u   // "AGLW"
-#define MAX_TIERS     8
+#define MAX_TIERS     32      // armorGlow.xml uses up to 8, armorGlowCustom.xml up to 30
 
 static char g_dir[MAX_PATH], g_ini[MAX_PATH];
 static int g_log;

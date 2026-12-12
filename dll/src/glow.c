@@ -23,7 +23,7 @@
 #include "MinHook.h"
 #include "shaders.h"
 
-#define MAX_TIERS     8
+#define MAX_TIERS     32      // armorGlow.xml uses up to 8, armorGlowCustom.xml up to 30
 #define MAX_PLAYERS   1024
 #define ACTOR_HASH    2048
 #define MAX_DONE      64

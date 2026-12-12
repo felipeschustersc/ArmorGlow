@@ -4,7 +4,7 @@
 
 Brilho de enchant nos sets de armadura para **aCis 409** (Lineage II Interlude).
 
-Quando um jogador usa um set completo encantado até o nível configurado, aparece uma camada suave de luz em volta das peças da armadura. Um ruído animado corre sobre ela, e a parte mais forte fica na borda da silhueta. Todos os jogadores veem o brilho, não só o dono. Cada tier de enchant tem cor e ajustes próprios, e dá para mudar tudo com o jogo rodando, sem reiniciar.
+Quando um jogador usa um set completo encantado até o nível configurado, aparece uma camada suave de luz em volta das peças da armadura. Um ruído animado corre sobre ela, e a parte mais forte fica na borda da silhueta. Todos os jogadores veem o brilho, não só o dono. Cada tier de enchant tem cor e ajustes próprios. Também dá para ligar uma configuração com uma cor para cada nível, de +1 a +30. Tudo pode ser mudado com o jogo rodando, sem reiniciar.
 
 São duas partes:
 
@@ -27,7 +27,7 @@ Não precisa mexer no `interface.u` nem em nenhum `.dat`.
   - para o próprio jogador, ao entrar no mundo;
   - para o jogador e para quem está em volta, quando muda (equipar, desequipar, encantar). Cada envio de `UserInfo` confere se mudou;
   - para quem passa a ver o jogador (`Player.sendInfo`).
-- A tabela de tiers (cores e valores do shader) é enviada ao entrar no mundo e de novo depois de `//reload armorglow`.
+- A tabela de tiers (cores e valores do shader) vem do `armorGlow.xml`, ou do `armorGlowCustom.xml` quando ele está ligado. Ela é enviada ao entrar no mundo e de novo depois de `//reload armorglow`.
 - O cliente escolhe o tier pelo valor: o maior tier cujo `enchant` foi alcançado.
 
 ### Pacote `ExArmorGlow`
@@ -36,7 +36,7 @@ Não precisa mexer no `interface.u` nem em nenhum `.dat`.
 
 | tipo | conteúdo |
 |---|---|
-| 0 - tiers | `C quantidade`, depois `quantidade` x { `D enchant`, `D colorMax (RGBA)`, `D colorMin (RGBA)`, `F intensity`, `F extrusion`, `F noiseScale`, `F noiseSpeed`, `F noiseSpeedZ`, `F edgePeak`, `F edgeCut` } |
+| 0 - tiers | `C quantidade` (até 32), depois `quantidade` x { `D enchant`, `D colorMax (RGBA)`, `D colorMin (RGBA)`, `F intensity`, `F extrusion`, `F noiseScale`, `F noiseSpeed`, `F noiseSpeedZ`, `F edgePeak`, `F edgeCut` } |
 | 1 - jogador | `D objectId`, `D valor` (0 = sem brilho) |
 
 A DLL pega o pacote no `UNetworkHandler::AddNetworkQueue`, então a engine do cliente nunca o vê. Clientes sem a DLL recebem um pacote estendido desconhecido (não testado).
@@ -81,16 +81,17 @@ O patch:
 
 | Arquivo | Mudança |
 |---|---|
-| `data/manager/ArmorGlowManager.java` | novo: lê o XML, calcula e envia o brilho |
+| `data/manager/ArmorGlowManager.java` | novo: lê os XMLs, calcula e envia o brilho |
 | `model/records/ArmorGlowTier.java` | novo: um tier do XML |
 | `network/serverpackets/ExArmorGlow.java` | novo: o pacote |
 | `aCis_datapack/data/xml/armorGlow.xml` | novo: configuração |
+| `aCis_datapack/data/xml/armorGlowCustom.xml` | novo: uma cor por nível de enchant (desligado por padrão) |
 | `Player.java` | `broadcastUserInfo`, `sendInfo`, `deleteMe`: uma chamada em cada |
 | `EnterWorld.java` | envia os tiers e o valor do próprio jogador |
 | `GameServer.java` | carrega o manager na inicialização |
 | `AdminReload.java` | `//reload armorglow` |
 
-Compile o gameserver. Depois copie o `armorGlow.xml` para `gameserver/data/xml/` do seu servidor, se o seu build não fizer isso.
+Compile o gameserver. Depois copie o `armorGlow.xml` e o `armorGlowCustom.xml` para `gameserver/data/xml/` do seu servidor, se o seu build não fizer isso.
 
 ### 2. Cliente
 
@@ -139,6 +140,32 @@ Também dá para carregar o `ArmorGlow.dll` com qualquer loader de DLL que o seu
 Os atributos depois do `colorMin` são opcionais. Depois de editar, use **`//reload armorglow`** no jogo: os tiers novos vão para todos que estão online e o valor de cada jogador é conferido de novo.
 
 O elmo pode estar nos `slots` (conta para o valor), mas só botas, calça, peito e luvas brilham.
+
+### `data/xml/armorGlowCustom.xml` (servidor, opcional)
+
+Uma cor para cada nível de enchant, de +1 a +30: set todo +4 com uma cor, +5 com outra, +6 com outra, e assim por diante.
+
+```xml
+<settings enabled="false" intensity="1.0" extrusion="0.15" noiseScale="0.15" noiseSpeed="0.3" noiseSpeedZ="0.4" edgePeak="1.0" edgeCut="0.0"/>
+
+<enchant level="4" colorMax="175,240,255,84" colorMin="137,233,255,0"/>
+<enchant level="5" colorMax="170,255,255,85" colorMin="131,255,255,0"/>
+<enchant level="6" colorMax="164,255,238,86" colorMin="126,255,231,0"/>
+```
+
+- `enabled="false"`: o arquivo é ignorado e valem os tiers do `armorGlow.xml`.
+- `enabled="true"`: as linhas `enchant` **substituem** os tiers do `armorGlow.xml`. O `enabled` e os `slots` do `armorGlow.xml` continuam valendo.
+- Os atributos do `settings` (`intensity`, `extrusion`, `noiseScale`, `noiseSpeed`, `noiseSpeedZ`, `edgePeak`, `edgeCut`) são o padrão de todas as linhas. Qualquer um deles pode ser escrito numa linha `enchant` para mudar só aquele nível.
+
+| Atributo | Significado |
+|---|---|
+| `level` | Nível de enchant, de 1 a 30. Conta o menor enchant entre as peças, como no `armorGlow.xml`. |
+| `colorMax` | Cor na borda da silhueta, `R,G,B,A` (0-255). |
+| `colorMin` | Cor das partes viradas para a câmera, `R,G,B,A`. |
+
+Um nível sem linha usa a linha do nível de baixo mais próximo. Abaixo da primeira linha não há brilho, então apague as linhas +1, +2... para o brilho começar num enchant maior. Acima de +30 vale a linha +30. O arquivo já vem com as 30 linhas preenchidas, numa escala de cores do azul ao roxo.
+
+Esta configuração precisa da `ArmorGlow.dll` atual, que aceita até 32 tiers. Uma DLL antiga só lê os 8 primeiros: com ela, tudo acima de +8 fica com a cor do +8.
 
 ### `system/ArmorGlow.ini` (cliente)
 
