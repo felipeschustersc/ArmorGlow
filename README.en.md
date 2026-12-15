@@ -104,7 +104,7 @@ Compile the gameserver. Then copy `armorGlow.xml` and `armorGlowCustom.xml` to `
 
    - The script keeps a copy as `l2.exe.bak`.
    - It changes nothing if the import is already there.
-   - It writes a new import table into the free space at the end of the last section of the exe. The original imports keep their addresses.
+   - It writes a new import table into the free space at the end of the last section of the exe. If that section is read only (like `.rsrc` in the original `l2.exe`) or has no room, it adds a new section (`.rimp`) for it. The original imports keep their addresses.
    - Give your players the patched `l2.exe`.
 
 You can also load `ArmorGlow.dll` with any DLL loader your client already has. No function needs to be called; loading it is enough.
